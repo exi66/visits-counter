@@ -14,11 +14,24 @@ Each request increments the counter named `my-page` and returns an SVG.
 
 Query parameters:
 
-| Parameter | Default         | Description                                        |
-| --------- | --------------- | -------------------------------------------------- |
-| `color`   | `black`         | Named color (`red`) or hex (`%23ff0000`)           |
-| `height`  | `14`            | Height in px, 1–1000                               |
-| `width`   | from the height | Width in px, 1–1000; by default it fits the number |
+| Parameter | Default | Description                                                                       |
+| --------- | ------- | --------------------------------------------------------------------------------- |
+| `color`   | `black` | Named color (`red`) or hex (`%23ff0000`)                                          |
+| `size`    | `11px`  | Text size in `px` or `rem` (1rem = 16px), 1–1000px; a bare number means `px`      |
+| `align`   | `left`  | `left`, `center` or `right`: position of the content in an area wider than needed |
+
+The image size is calculated from the text size and the length of the number.
+`align` has a visible effect only when the page makes the image wider than that,
+so set both dimensions:
+
+```html
+<img
+  src="https://counter.example.com/counter/my-page?align=right"
+  width="200"
+  height="14"
+  alt="visits"
+/>
+```
 
 `GET /` lists all counters.
 

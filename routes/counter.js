@@ -4,14 +4,21 @@ const knex = require("../db");
 const router = express.Router();
 
 const MAX_KEY_LENGTH = 255;
-const MAX_SIZE = 1000;
-const DEFAULT_HEIGHT = 14;
+const DEFAULT_FONT_SIZE = 11; // px
+const FONT_SIZE_RE = /^(\d{1,6}(?:\.\d{1,4})?)(px|rem)?$/i;
+const REM_PX = 16;
+const MIN_FONT_SIZE = 1;
+const MAX_FONT_SIZE = 1000;
+const ALIGNMENTS = { left: "xMinYMid", center: "xMidYMid", right: "xMaxYMid" };
 const COLOR_RE = /^(#[0-9a-f]{3,8}|[a-z]{1,20})$/i;
 
 // SVG geometry, in viewBox units (see views/counter.ejs)
 const VIEWBOX_HEIGHT = 24;
 const TEXT_X = 25;
-const CHAR_WIDTH = 10.6; // approx. Arial digit width at font-size 18.9
+const FONT_SIZE = 18.898;
+// Arial advance widths in em, for the characters a compact number can contain
+const DIGIT_WIDTH = 0.556;
+const CHAR_WIDTHS = { ".": 0.278, K: 0.667, M: 0.833, B: 0.667, T: 0.611 };
 const PADDING_RIGHT = 2;
 
 const allowedHosts = (process.env.ALLOWED_HOSTS || "localhost")
@@ -37,10 +44,21 @@ function isAllowedReferrer(referrer) {
   );
 }
 
-function parseSize(value) {
-  const size = parseInt(value, 10);
-  if (!Number.isFinite(size)) return null;
-  return Math.min(Math.max(size, 1), MAX_SIZE);
+// Returns the size in px
+function parseFontSize(value) {
+  const match = FONT_SIZE_RE.exec(value ?? "");
+  if (!match) return null;
+  const [, number, unit] = match;
+  const px = Number(number) * (unit?.toLowerCase() === "rem" ? REM_PX : 1);
+  return Math.min(Math.max(px, MIN_FONT_SIZE), MAX_FONT_SIZE);
+}
+
+function textWidth(label) {
+  const em = [...label].reduce(
+    (sum, char) => sum + (CHAR_WIDTHS[char] ?? DIGIT_WIDTH),
+    0,
+  );
+  return em * FONT_SIZE;
 }
 
 router.get("/:url", async (req, res) => {
@@ -64,11 +82,13 @@ router.get("/:url", async (req, res) => {
     .returning("visits");
 
   const label = compact.format(visits);
-  const viewBoxWidth = TEXT_X + label.length * CHAR_WIDTH + PADDING_RIGHT;
-  const height = parseSize(req.query.height) ?? DEFAULT_HEIGHT;
-  const width =
-    parseSize(req.query.width) ??
-    Math.round((height * viewBoxWidth) / VIEWBOX_HEIGHT);
+  const viewBoxWidth = TEXT_X + textWidth(label) + PADDING_RIGHT;
+  const fontSize = parseFontSize(req.query.size) ?? DEFAULT_FONT_SIZE;
+  // The image is sized so that the text renders at the requested font size
+  const toPx = (units) => Number(((units * fontSize) / FONT_SIZE).toFixed(4));
+  const align = Object.hasOwn(ALIGNMENTS, req.query.align)
+    ? req.query.align
+    : "left";
 
   res.set({
     "Content-Type": "image/svg+xml",
@@ -78,9 +98,11 @@ router.get("/:url", async (req, res) => {
   res.render("counter", {
     label,
     color,
-    width,
-    height,
+    width: toPx(viewBoxWidth),
+    height: toPx(VIEWBOX_HEIGHT),
     viewBoxWidth: viewBoxWidth.toFixed(1),
+    fontSize: FONT_SIZE,
+    preserveAspectRatio: `${ALIGNMENTS[align]} meet`,
   });
 });
 

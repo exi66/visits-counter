@@ -67,17 +67,61 @@ test("rejects too long keys", async () => {
   assert.equal(res.status, 400);
 });
 
-test("sanitizes color and clamps size", async () => {
-  const bad = await hit("params", {
-    query: '?color="><script>&width=99999&height=-5',
-  });
-  const svg = await bad.text();
-  assert.match(svg, /stroke="black"/);
-  assert.match(svg, /width="1000"/);
-  assert.match(svg, /height="1"/);
+test("sanitizes color", async () => {
+  const bad = await hit("params", { query: '?color="><script>' });
+  assert.match(await bad.text(), /stroke="black"/);
 
   const good = await hit("params", { query: "?color=%23ff0000" });
   assert.match(await good.text(), /stroke="#ff0000"/);
+});
+
+test("size sets the text size and the image follows it", async (t) => {
+  // the image is 24 / 18.898 times as high as the text
+  const cases = [
+    ["", "13.9697"],
+    ["?size=18.898px", "24"],
+    ["?size=18.898", "24"],
+    ["?size=1rem", "20.3196"],
+    ["?size=1.5REM", "30.4794"],
+    ["?size=16px", "20.3196"],
+    ["?size=99999px", "1269.9757"],
+    ["?size=999rem", "1269.9757"],
+    ["?size=0rem", "1.27"],
+    ["?size=2em", "13.9697"],
+    ['?size="><script>', "13.9697"],
+  ];
+  for (const [query, height] of cases) {
+    await t.test(query || "default", async () => {
+      const svg = await (await hit("size", { query })).text();
+      assert.ok(svg.includes(`height="${height}"`), svg);
+    });
+  }
+});
+
+test("width grows with the number", async () => {
+  const width = async () => {
+    const svg = await (await hit("width")).text();
+    return parseFloat(svg.match(/<svg width="([^"]+)"/)[1]);
+  };
+  const short = await width();
+  await knex("counters").where({ url: "width" }).update({ visits: 12345 });
+  assert.ok((await width()) > short);
+});
+
+test("align defaults to left", async (t) => {
+  const cases = [
+    ["", "xMinYMid"],
+    ["?align=left", "xMinYMid"],
+    ["?align=center", "xMidYMid"],
+    ["?align=right", "xMaxYMid"],
+    ["?align=constructor", "xMinYMid"],
+  ];
+  for (const [query, value] of cases) {
+    await t.test(query || "default", async () => {
+      const svg = await (await hit("align", { query })).text();
+      assert.ok(svg.includes(`preserveAspectRatio="${value} meet"`), svg);
+    });
+  }
 });
 
 test("unknown routes return 404", async () => {
